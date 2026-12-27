@@ -1051,12 +1051,69 @@ function flushCellCanvas() {
   _cellCtx.putImageData(_cellImg, 0, 0);
 }
 
-function showCellMap() {
+function setCellBounds() {
   mapImgMcX1 = C_X1 * CELL8; mapImgMcZ1 = C_Z1 * CELL8;
   mapImgMcX2 = (C_X1 + C_W) * CELL8; mapImgMcZ2 = (C_Z1 + C_H) * CELL8;
   IMG_W = C_W; IMG_H = C_H;
-  mapImg.onload = () => { if (!_fitted) { fitView(); _fitted = true; } scheduleDrawChunks(); };
-  mapImg.src = _cellCanvas.toDataURL('image/png');
+}
+
+/** 地形の画像（PNGのBlob）を地図に表示する。data URL より速い */
+function showMapBlob(blob) {
+  setCellBounds();
+  const old = mapImg.dataset.blobUrl;
+  const url = URL.createObjectURL(blob);
+  mapImg.dataset.blobUrl = url;
+  mapImg.onload = () => {
+    if (old) URL.revokeObjectURL(old);
+    if (!_fitted) { fitView(); _fitted = true; }
+    scheduleDrawChunks();
+  };
+  mapImg.src = url;
+}
+
+function showCellMap() {
+  setCellBounds();
+  _cellCanvas.toBlob(blob => {
+    if (!blob) return;
+    showMapBlob(blob);
+    saveTerrainCache(blob);   // 次に開いたとき、すぐ表示できるように保存
+  }, 'image/png');
+}
+
+// ── 表示を速くする：描いた地形をブラウザ（IndexedDB）に保存し、次に開いたときすぐ出す ──
+// 保存できなくても、地図の表示には影響しない（最新は通常どおり読み直す）
+const TERRAIN_DB = 'menearth-map', TERRAIN_STORE = 'terrain';
+function openTerrainDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(TERRAIN_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(TERRAIN_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function saveTerrainCache(blob) {
+  try {
+    const db = await openTerrainDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(TERRAIN_STORE, 'readwrite');
+      tx.objectStore(TERRAIN_STORE).put(blob, 'latest');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) { /* 保存できない環境でも地図は表示される */ }
+}
+async function loadTerrainCache() {
+  try {
+    const db = await openTerrainDb();
+    const blob = await new Promise((resolve, reject) => {
+      const req = db.transaction(TERRAIN_STORE).objectStore(TERRAIN_STORE).get('latest');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return blob instanceof Blob ? blob : null;
+  } catch (e) { return null; }
 }
 
 /** 旧16×16データ（/blocks/data）を、2×2のセルとして描く（8×8のデータが無い場所に表示される） */
@@ -1161,6 +1218,10 @@ window.addEventListener('resize', () => fitView());
 document.addEventListener('DOMContentLoaded', () => {
   hdrInfo.textContent = '読み込み中…';
   fitView();
+  // 前回保存した地形をすぐ表示（最新の地形は下の読み込みで後から上書きされる）
+  loadTerrainCache().then(blob => {
+    if (blob && !_painted.some(v => v)) showMapBlob(blob);
+  });
   fetchChunkData(); setInterval(fetchChunkData, 10000);
   document.getElementById('live-player-list').style.display = 'flex';
   document.getElementById('country-list-wrap').style.display = 'none';
