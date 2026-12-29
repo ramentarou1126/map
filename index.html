@@ -1136,6 +1136,40 @@ let _latestMeta = null;                  // /blocks8/meta（updateProgress が10
 let _seenSent = -1, _seenChangeAt = -1, _seenStatus = null;  // 最後に読んだときの meta の値
 const RELOAD_EVERY_CELLS = 300;          // サーバーが300セル送るたびに読み直す
 
+// 8×8の地形データをブラウザ（IndexedDB）に保存する。meta（sentCells・changeAt・status）と一緒に保存し、
+// 同じ meta なら保存済みのデータを使う（ダウンロードを省く）。保存・読込の失敗時は通常どおり取得する
+const MANUAL_CACHE_KEY = 'manual-cells';
+async function saveManualCache(snap, cells) {
+  try {
+    const db = await openTerrainDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(TERRAIN_STORE, 'readwrite');
+      tx.objectStore(TERRAIN_STORE).put({ ...snap, cells }, MANUAL_CACHE_KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (e) { /* 保存できなくても表示には影響しない */ }
+}
+async function loadManualCache(snap) {
+  try {
+    const db = await openTerrainDb();
+    const rec = await new Promise((resolve, reject) => {
+      const req = db.transaction(TERRAIN_STORE).objectStore(TERRAIN_STORE).get(MANUAL_CACHE_KEY);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (rec && rec.cells &&
+        rec.sentCells === snap.sentCells &&
+        rec.changeAt === snap.changeAt &&
+        rec.status === snap.status) {
+      return rec.cells;
+    }
+  } catch (e) { /* 読めなければ通常どおり取得する */ }
+  return null;
+}
+
 /**
  * 8×8の手動（/blocks8/data/manual）を読み、色の板を作り直す。
  * 読むのは次のときだけ：①初回 ②サーバーが300セル送った ③削除などがあった ④カウントが戻った（再起動）。
@@ -1156,9 +1190,17 @@ async function loadTiles() {
   const stopped = _latestMeta.status === 'stopped' && _seenStatus !== 'stopped';
   if (!(first || reset || enough || changed || stopped)) return _blocks8Active;
 
-  // 旧16×16（/blocks）は表示しない（読まない）。8×8（manual）だけを描く
-  _manualCells = await fbGet('/blocks8/data/manual');
-  _seenSent = sent; _seenChangeAt = ch; _seenStatus = _latestMeta.status || null;
+  // 読む前の meta の値を控える（読んでいる間に変わっても、古いデータに新しい印を付けないため）
+  const snap = { sentCells: sent, changeAt: ch, status: _latestMeta.status || null };
+  // 初回は、ブラウザに保存した前回のデータが最新なら、ダウンロードせずに使う
+  let cells = first ? await loadManualCache(snap) : null;
+  if (!cells) {
+    // 旧16×16（/blocks）は表示しない（読まない）。8×8（manual）だけを描く
+    cells = await fbGet('/blocks8/data/manual');
+    if (cells && Object.keys(cells).length) saveManualCache(snap, cells);  // 保存は待たない
+  }
+  _manualCells = cells;
+  _seenSent = sent; _seenChangeAt = ch; _seenStatus = snap.status;
 
   const hasManual = !!(_manualCells && Object.keys(_manualCells).length);
   _blocks8Active = hasManual;
