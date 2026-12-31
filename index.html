@@ -352,8 +352,8 @@ async function fetchChunkData() {
 //   off   : 非表示
 const BORDER_MODES = [
   { key: 'outer', icon: '🗺', title: '国境: 外周モード', fillAlpha: 0.2, borderAlpha: 0.9 },
-  { key: 'chunk', icon: '▦',  title: 'チャンクの境目（マップ全体）', fillAlpha: 0, borderAlpha: 0 },
-  { key: 'grid',  icon: '▤',  title: '国境+全チャンクの境目', fillAlpha: 0.2, borderAlpha: 0.9 },
+  { key: 'chunk', icon: '▦',  title: 'チャンクの境目だけ（マップ全体）', fillAlpha: 0, borderAlpha: 0 },
+  { key: 'grid',  icon: '▤',  title: '国境+チャンクの境目（同時表示）', fillAlpha: 0.2, borderAlpha: 0.9 },
   { key: 'off',   icon: '⬜', title: '国境: 非表示', fillAlpha: 0, borderAlpha: 0 },
 ];
 let borderModeIdx = 0;
@@ -442,6 +442,17 @@ function drawChunks() {
       ctx.globalAlpha = 1;
       ctx.lineWidth = 1;
       ctx.stroke();
+    } else {
+      // ズームしていないと線が潰れて見えないので、代わりに案内の文字を出す
+      const msg = '全チャンクの境目は、地図を拡大すると表示されます（＋ボタンで拡大）';
+      ctx.globalAlpha = 1;
+      ctx.font = '13px sans-serif';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(msg).width;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(10, 10, tw + 16, 26);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(msg, 18, 23);
     }
   }
 
