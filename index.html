@@ -347,11 +347,13 @@ async function fetchChunkData() {
 
 // 国境の表示モード（ボタンで順番に切り替え）
 //   outer : 外周モード（デフォルト）… 塗りは薄く、領土の最外周だけ線
-//   chunk : チャンクモード … 塗りを濃く、チャンクごとの線と継ぎ目を表示
+//   chunk : チャンクモード … マップ全体のチャンクの境目だけを表示（塗りなし。国ごとの表示はしない）
+//   grid  : 国境+全チャンクの境目
 //   off   : 非表示
 const BORDER_MODES = [
   { key: 'outer', icon: '🗺', title: '国境: 外周モード', fillAlpha: 0.2, borderAlpha: 0.9 },
-  { key: 'chunk', icon: '▦',  title: '国境: チャンクモード', fillAlpha: 0.5, borderAlpha: 0.8 },
+  { key: 'chunk', icon: '▦',  title: 'チャンクの境目（マップ全体）', fillAlpha: 0, borderAlpha: 0 },
+  { key: 'grid',  icon: '▤',  title: '国境+全チャンクの境目', fillAlpha: 0.2, borderAlpha: 0.9 },
   { key: 'off',   icon: '⬜', title: '国境: 非表示', fillAlpha: 0, borderAlpha: 0 },
 ];
 let borderModeIdx = 0;
@@ -381,7 +383,7 @@ function drawChunks() {
   ctx.clearRect(0, 0, chunkCanvas.width, chunkCanvas.height);
 
   const mode = BORDER_MODES[borderModeIdx];
-  if (mode.key === 'outer') {
+  if (mode.key === 'outer' || mode.key === 'grid') {
     // 外周モード: 塗りは薄く、線は領土の「最外周」だけ（チャンクの内側の格子線は出さない）
     const pxOf = x => view.x + (x - MAP_BOUNDS.x1) * view.scale;
     const pzOf = z => view.y + (z - MAP_BOUNDS.z1) * view.scale;
@@ -415,21 +417,31 @@ function drawChunks() {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
-  } else if (mode.key === 'chunk') {
-    // チャンクモード: 塗りは濃いめ、チャンクごとに線を引く（継ぎ目も見える）
-    for (const n in allChunkData) {
-      const d = allChunkData[n];
-      if (!d.chunks) continue;
-      const c = getCountryColor(n);
-      for (const chunk of d.chunks) {
-        const sx = chunk.cx * CHUNK_SIZE, sz = chunk.cz * CHUNK_SIZE;
-        const ex = sx + CHUNK_SIZE, ez = sz + CHUNK_SIZE;
-        const p1 = mcToPixel(sx, sz), p2 = mcToPixel(ex, ez);
-        const w = Math.abs(p2.x - p1.x), h = Math.abs(p2.y - p1.y);
-        const px = Math.min(p1.x, p2.x), py = Math.min(p1.y, p2.y);
-        ctx.fillStyle = c; ctx.globalAlpha = mode.fillAlpha; ctx.fillRect(px, py, w, h);
-        ctx.strokeStyle = c; ctx.globalAlpha = mode.borderAlpha; ctx.lineWidth = 2; ctx.strokeRect(px, py, w, h);
+  }
+
+  // 全チャンクの境目（格子線）。マップ全体のチャンクの境目だけを描く（中身は塗らない）。
+  // 1チャンクが小さすぎると線が潰れて見にくいので、ある程度拡大したときだけ描く（1チャンク4px以上）。
+  // 画面に見えている範囲だけを描く。チャンクモードとグリッドモードで共通
+  if (mode.key === 'chunk' || mode.key === 'grid') {
+    const cpx = CHUNK_SIZE * view.scale;
+    if (cpx >= 4) {
+      const lt = pixelToMc(0, 0);
+      const rb = pixelToMc(chunkCanvas.width, chunkCanvas.height);
+      const cxFrom = Math.floor(lt.x / CHUNK_SIZE), cxTo = Math.ceil(rb.x / CHUNK_SIZE);
+      const czFrom = Math.floor(lt.z / CHUNK_SIZE), czTo = Math.ceil(rb.z / CHUNK_SIZE);
+      ctx.beginPath();
+      for (let cx = cxFrom; cx <= cxTo; cx++) {
+        const px = mcToPixel(cx * CHUNK_SIZE, 0).x;
+        ctx.moveTo(px, 0); ctx.lineTo(px, chunkCanvas.height);
       }
+      for (let cz = czFrom; cz <= czTo; cz++) {
+        const py = mcToPixel(0, cz * CHUNK_SIZE).y;
+        ctx.moveTo(0, py); ctx.lineTo(chunkCanvas.width, py);
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
   }
 
