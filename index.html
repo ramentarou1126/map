@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!DOCTYPE html><!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -262,7 +262,10 @@ function getPanelHeight() { return document.getElementById('panel').getBoundingC
 
 // ─── fitView デバウンス ───────────────────────────────────────────────────────
 let _fitViewRaf = null;
+// ユーザーが一度でもズーム・移動したら、自動の全体表示（読み込み完了・データ更新・リサイズ）で戻さない
+let _userMovedView = false;
 function fitView() {
+  if (_userMovedView) return;
   if (_fitViewRaf) return;
   _fitViewRaf = requestAnimationFrame(() => {
     _fitViewRaf = null;
@@ -665,6 +668,7 @@ let isTap = false, tapStartX = 0, tapStartY = 0, tapStartTime = 0;
 function onTouchStart(e) {
   if (e.target.closest('#zoom-controls') || e.target.closest('#panel')) return;
   e.preventDefault();
+  _userMovedView = true;
   for (const t of e.changedTouches) pointers[t.identifier] = { x: t.clientX, y: t.clientY };
   const k = Object.keys(pointers);
   if (k.length === 1) {
@@ -732,6 +736,7 @@ chunkCanvas.addEventListener('click', e => {
 });
 chunkCanvas.addEventListener('mousedown', e => {
   if (e.target.closest('#zoom-controls') || e.target.closest('#panel')) return;
+  _userMovedView = true;
   mouseDragging = true; mouseMoved = false; mouseLastX = e.clientX; mouseLastY = e.clientY;
 });
 window.addEventListener('mousemove', e => {
@@ -746,6 +751,7 @@ chunkCanvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 function zoomAt(cx, cy, f) {
+  _userMovedView = true;
   const r = mapArea.getBoundingClientRect();
   const ph = getPanelHeight(), ah = Math.max(r.height - ph, 100);
   const min = Math.min(r.width / FULL_MC_W, ah / FULL_MC_H);
