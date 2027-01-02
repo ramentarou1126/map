@@ -1,4 +1,4 @@
-<!DOCTYPE html><!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -269,6 +269,7 @@ function fitView() {
   if (_fitViewRaf) return;
   _fitViewRaf = requestAnimationFrame(() => {
     _fitViewRaf = null;
+    if (_userMovedView) return;   // 予約後にズームされていたら、全体表示で戻さない
     _doFitView();
   });
 }
@@ -1205,7 +1206,31 @@ async function loadManualCache(snap) {
  * 読むのは次のときだけ：①初回 ②サーバーが300セル送った ③削除などがあった ④カウントが戻った（再起動）。
  * 旧16×16は表示しない。戻り値 false = 8×8が無い（従来の表示へ）
  */
+let _loadingTiles = false;
+const yieldToBrowser = () => new Promise(r => setTimeout(r, 0));
+/** 地形の色を描く。1500 件ごとにブラウザへ操作を返すので、描画中もズーム・移動が止まらない */
+async function paintTileYielding(cells) {
+  if (!cells) return;
+  const entries = Object.entries(cells);
+  const SLICE = 1500;
+  for (let i = 0; i < entries.length; i += SLICE) {
+    const part = {};
+    for (const [k, v] of entries.slice(i, i + SLICE)) part[k] = v;
+    paintTile(part);
+    await yieldToBrowser();
+  }
+}
+
 async function loadTiles() {
+  if (_loadingTiles) return _blocks8Active;   // 描画中に次の読み込みが重ならないように
+  _loadingTiles = true;
+  try {
+    return await _loadTilesInner();
+  } finally {
+    _loadingTiles = false;
+  }
+}
+async function _loadTilesInner() {
   if (!_latestMeta) {
     try { _latestMeta = await fbGet('/blocks8/meta'); } catch (e) { return _blocks8Active; }
     if (!_latestMeta) return false;
@@ -1238,7 +1263,8 @@ async function loadTiles() {
   _cellCtx.fillStyle = '#3c6fa8'; _cellCtx.fillRect(0, 0, C_W, C_H);
   _cellImg = _cellCtx.getImageData(0, 0, C_W, C_H);
   _painted.fill(0);
-  paintTile(_manualCells);
+  await yieldToBrowser();
+  await paintTileYielding(_manualCells);
   flushCellCanvas(); showCellMap();
   return true;
 }
